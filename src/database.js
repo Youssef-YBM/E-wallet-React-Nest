@@ -42,8 +42,8 @@ const database = {
     },
     {
       id: "3",
-      name: "Youssef El Amrani",
-      email: "youssef.amrani@example.com",
+      name: "Youssef Errami",
+      email: "youssef.errami@example.com",
       password: "youssef123",
       wallet: {
         balance: 8900,
