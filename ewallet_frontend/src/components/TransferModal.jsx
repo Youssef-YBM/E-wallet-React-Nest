@@ -1,5 +1,5 @@
 // components/TransferModal.jsx
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { formatNumber, isCardExpired } from '../utils/helpers.js';
 
 const TransferModal = ({ currentUser, database, onClose, onTransferComplete }) => {
@@ -10,32 +10,44 @@ const TransferModal = ({ currentUser, database, onClose, onTransferComplete }) =
   const [instantTransfer, setInstantTransfer] = useState(false);
   const [saveBeneficiary, setSaveBeneficiary] = useState(false);
   
-  // États pour les listes déroulantes
-  const [beneficiaries] = useState(() => {
-    return database.users.filter(user => user.email !== currentUser.email);
-  });
+  // États pour les listes déroulantes (mises à jour via useEffect)
+  const [beneficiaries, setBeneficiaries] = useState([]);
+  const [userCards, setUserCards] = useState([]);
   
-  const [userCards] = useState(() => {
-    return currentUser.wallet.cards.filter(card => isCardExpired(card.expiry));
-  });
+  // Effet : mettre à jour la liste des bénéficiaires quand database ou currentUser change
+  useEffect(() => {
+    const otherUsers = database.users.filter(user => user.email !== currentUser.email);
+    setBeneficiaries(otherUsers);
+  }, [database, currentUser]);
   
-  // États pour le résumé (calculés à chaque render via fonction)
-  const getSummaryAmount = () => {
+  // Effet : mettre à jour les cartes valides (non expirées) quand currentUser change
+  useEffect(() => {
+    // Note : la fonction isCardExpired retourne true si la carte est encore valide
+    const activeCards = currentUser.wallet.cards.filter(card => isCardExpired(card.expiry));
+    setUserCards(activeCards);
+    // Réinitialiser la carte source sélectionnée si elle n'est plus dans la liste
+    if (sourceCard && !activeCards.some(card => card.numcards === sourceCard)) {
+      setSourceCard('');
+    }
+  }, [currentUser, sourceCard]);
+  
+  // États pour le résumé (calculés via useMemo pour optimisation)
+  const summaryAmount = React.useMemo(() => {
     const amountNum = parseFloat(amount) || 0;
     return `${formatNumber(amountNum)} MAD`;
-  };
+  }, [amount]);
   
-  const getSummaryFees = () => {
+  const summaryFees = React.useMemo(() => {
     const fees = instantTransfer ? 13.4 : 0;
     return `${formatNumber(fees)} MAD`;
-  };
+  }, [instantTransfer]);
   
-  const getSummaryTotal = () => {
+  const summaryTotal = React.useMemo(() => {
     const amountNum = parseFloat(amount) || 0;
     const fees = instantTransfer ? 13.4 : 0;
     const total = amountNum + fees;
     return `${formatNumber(total)} MAD`;
-  };
+  }, [amount, instantTransfer]);
 
   // Gestionnaire de soumission
   const handleSubmit = (e) => {
@@ -55,7 +67,7 @@ const TransferModal = ({ currentUser, database, onClose, onTransferComplete }) =
     
     // Étape 1: Vérifier le montant
     if (amountNum <= 0) {
-      alert('Le montant doit être superieur à 0');
+      alert('Le montant doit être supérieur à 0');
       return;
     }
     
@@ -88,23 +100,22 @@ const TransferModal = ({ currentUser, database, onClose, onTransferComplete }) =
 
   return (
     <>
-      <div id="modalOverlay" className="modal-overlay" onClick={onClose} style={{ display: 'block' }}></div>
-      <div id="transferModal" className="modal" style={{ display: 'block' }}>
+      <div className="modal-overlay" onClick={onClose} style={{ display: 'block' }}></div>
+      <div className="modal" style={{ display: 'block' }}>
         <div className="modal-content">
           <div className="modal-header">
             <h3><i className="fas fa-paper-plane"></i> Effectuer un transfert</h3>
-            <button className="modal-close" id="closeModalBtn" onClick={onClose}>&times;</button>
+            <button className="modal-close" onClick={onClose}>&times;</button>
           </div>
           
           <div className="modal-body">
-            <form id="transferForm" className="transfer-form" onSubmit={handleSubmit}>
+            <form className="transfer-form" onSubmit={handleSubmit}>
               <div className="form-group">
                 <label htmlFor="modalBeneficiary">
                   <i className="fas fa-user"></i> Bénéficiaire
                 </label>
                 <select 
                   id="modalBeneficiary" 
-                  name="beneficiary" 
                   value={beneficiary}
                   onChange={(e) => setBeneficiary(e.target.value)}
                   required
@@ -122,7 +133,6 @@ const TransferModal = ({ currentUser, database, onClose, onTransferComplete }) =
                 </label>
                 <select 
                   id="modalSourceCard" 
-                  name="sourceCard" 
                   value={sourceCard}
                   onChange={(e) => setSourceCard(e.target.value)}
                   required
@@ -144,7 +154,6 @@ const TransferModal = ({ currentUser, database, onClose, onTransferComplete }) =
                   <input 
                     type="number" 
                     id="modalAmount" 
-                    name="amount" 
                     min="1" 
                     step="0.01" 
                     placeholder="0.00" 
@@ -161,7 +170,6 @@ const TransferModal = ({ currentUser, database, onClose, onTransferComplete }) =
                   <input 
                     type="checkbox" 
                     id="modalSaveBeneficiary" 
-                    name="saveBeneficiary"
                     checked={saveBeneficiary}
                     onChange={(e) => setSaveBeneficiary(e.target.checked)}
                   />
@@ -172,7 +180,6 @@ const TransferModal = ({ currentUser, database, onClose, onTransferComplete }) =
                   <input 
                     type="checkbox" 
                     id="modalInstantTransfer" 
-                    name="instantTransfer"
                     checked={instantTransfer}
                     onChange={(e) => setInstantTransfer(e.target.checked)}
                   />
@@ -182,27 +189,27 @@ const TransferModal = ({ currentUser, database, onClose, onTransferComplete }) =
                 </div>
               </div>
 
-              <div className="transfer-summary" id="transferSummary">
+              <div className="transfer-summary">
                 <h4>Récapitulatif</h4>
                 <div className="summary-row">
                   <span>Montant :</span>
-                  <span id="summaryAmount">{getSummaryAmount()}</span>
+                  <span>{summaryAmount}</span>
                 </div>
                 <div className="summary-row">
                   <span>Frais :</span>
-                  <span id="summaryFees">{getSummaryFees()}</span>
+                  <span>{summaryFees}</span>
                 </div>
                 <div className="summary-row total">
                   <span>Total à débiter :</span>
-                  <span id="summaryTotal">{getSummaryTotal()}</span>
+                  <span>{summaryTotal}</span>
                 </div>
               </div>
 
               <div className="form-actions">
-                <button type="button" className="btn btn-secondary" id="cancelTransferBtn" onClick={onClose}>
+                <button type="button" className="btn btn-secondary" onClick={onClose}>
                   Annuler
                 </button>
-                <button type="submit" className="btn btn-primary" id="submitTransferBtn">
+                <button type="submit" className="btn btn-primary">
                   <i className="fas fa-paper-plane"></i> Transférer
                 </button>
               </div>

@@ -16,7 +16,7 @@ export default function IndexScreen() {
             </div>
           </div>
           <div className="hero-image">
-            <img src="/src/assets/e-Wallet6.gif" alt="E-Wallet Illustration"/>
+            <img src="./src/assets/e-Wallet6.gif" alt="E-Wallet Illustration"/>
           </div>
         </section>
       </main>

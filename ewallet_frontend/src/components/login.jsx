@@ -5,17 +5,13 @@ import Footer from "./Footer.jsx";
 import findUserByMail from '../database.js';
 
 const Login = ({ onLogin }) => {
-  // États pour le formulaire
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  // Gestionnaire de soumission
   const handleSubmit = (e) => {
     e.preventDefault();
-    
     const user = findUserByMail(email, password);
-    
     if (user) {
       onLogin(user);
     } else {
@@ -58,7 +54,7 @@ const Login = ({ onLogin }) => {
           </form>
         </div>
         <div className="hero-image">
-          <img src="/src/assets/e-Wallet6.gif" alt="Illustration de connexion"/>
+          <img src="./src/assets/e-Wallet6.gif" alt="Illustration de connexion"/>
         </div>
       </section>
       <Footer />

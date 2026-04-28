@@ -1,15 +1,14 @@
 // components/Dashboard.jsx
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import TransferModal from './TransferModal.jsx';
 import { formatNumber, isCardExpired } from '../utils/helpers.js';
 
 const Dashboard = ({ userData, database, onUpdateUser }) => {
-  // États principaux
   const [currentUser, setCurrentUser] = useState(userData);
   const [showModal, setShowModal] = useState(false);
   const [activeSection, setActiveSection] = useState('overview');
   
-  // États pour les calculs (mis à jour manuellement)
+  // États pour les statistiques (recalculées via useEffect)
   const [totalBalance, setTotalBalance] = useState(0);
   const [monthlyIncome, setMonthlyIncome] = useState(0);
   const [monthlyExpenses, setMonthlyExpenses] = useState(0);
@@ -17,85 +16,58 @@ const Dashboard = ({ userData, database, onUpdateUser }) => {
   const [recentTransactions, setRecentTransactions] = useState([]);
   const [currentDate, setCurrentDate] = useState('');
 
-  // Fonction pour recalculer toutes les statistiques
-  const recalculateStats = (user) => {
-    const userToUse = user || currentUser;
+  // Effet : mettre à jour la date courante une seule fois au montage
+  useEffect(() => {
+    const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+    setCurrentDate(new Date().toLocaleDateString('fr-FR', options));
+  }, []);
+
+  // Effet : recalculer toutes les statistiques lorsque currentUser change
+  useEffect(() => {
+    if (!currentUser) return;
     
-    // Calcul du solde total
+    // 1. Solde total
     let balance = 0;
-    for (let i = 0; i < userToUse.wallet.cards.length; i++) {
-      balance += userToUse.wallet.cards[i].balance;
+    for (let card of currentUser.wallet.cards) {
+      balance += card.balance;
     }
     setTotalBalance(balance);
     
-    // Calcul des revenus
+    // 2. Revenus (transactions credit)
     let income = 0;
-    for (let i = 0; i < userToUse.wallet.transactions.length; i++) {
-      if (userToUse.wallet.transactions[i].type === "credit") {
-        income += userToUse.wallet.transactions[i].amount;
-      }
+    let expenses = 0;
+    for (let tx of currentUser.wallet.transactions) {
+      if (tx.type === "credit") income += tx.amount;
+      else if (tx.type === "debit") expenses += tx.amount;
     }
     setMonthlyIncome(income);
-    
-    // Calcul des dépenses
-    let expenses = 0;
-    for (let i = 0; i < userToUse.wallet.transactions.length; i++) {
-      if (userToUse.wallet.transactions[i].type === "debit") {
-        expenses += userToUse.wallet.transactions[i].amount;
-      }
-    }
     setMonthlyExpenses(expenses);
     
-    // Calcul des cartes actives
+    // 3. Cartes actives (non expirées selon isCardExpired)
     let activeCards = 0;
-    for (let i = 0; i < userToUse.wallet.cards.length; i++) {
-      if (isCardExpired(userToUse.wallet.cards[i].expiry)) {
-        activeCards++;
-      }
+    for (let card of currentUser.wallet.cards) {
+      if (isCardExpired(card.expiry)) activeCards++;
     }
     setActiveCardsCount(activeCards);
     
-    // Transactions récentes (les 5 plus récentes)
-    const sortedTransactions = [...userToUse.wallet.transactions];
-    for (let i = 0; i < sortedTransactions.length - 1; i++) {
-      for (let j = i + 1; j < sortedTransactions.length; j++) {
-        if (new Date(sortedTransactions[j].date) > new Date(sortedTransactions[i].date)) {
-          const temp = sortedTransactions[i];
-          sortedTransactions[i] = sortedTransactions[j];
-          sortedTransactions[j] = temp;
-        }
-      }
-    }
-    const recent = [];
-    for (let i = 0; i < Math.min(5, sortedTransactions.length); i++) {
-      recent.push(sortedTransactions[i]);
-    }
-    setRecentTransactions(recent);
-  };
+    // 4. 5 transactions les plus récentes (tri par date décroissante)
+    const sorted = [...currentUser.wallet.transactions].sort((a, b) => new Date(b.date) - new Date(a.date));
+    setRecentTransactions(sorted.slice(0, 5));
+    
+  }, [currentUser]);
 
-  // Initialisation des données
-  if (totalBalance === 0 && currentUser.wallet.cards.length > 0) {
-    // Formater la date
-    const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
-    setCurrentDate(new Date().toLocaleDateString('fr-FR', options));
-    recalculateStats(currentUser);
-  }
-
-  // Fonction pour mettre à jour après transfert
+  // Mise à jour du solde total affiché dans le résumé (déjà fait ci-dessus, plus besoin de fonction séparée)
+  
   const handleTransferComplete = (transaction, cardNumber, totalAmount, selectedBeneficiary, fees, amount) => {
     // Mettre à jour les transactions
     const updatedTransactions = [transaction, ...currentUser.wallet.transactions];
     
     // Mettre à jour le solde de la carte
-    const updatedCards = [];
-    for (let i = 0; i < currentUser.wallet.cards.length; i++) {
-      const card = currentUser.wallet.cards[i];
-      if (card.numcards === cardNumber) {
-        updatedCards.push({ ...card, balance: card.balance - totalAmount });
-      } else {
-        updatedCards.push(card);
-      }
-    }
+    const updatedCards = currentUser.wallet.cards.map(card => 
+      card.numcards === cardNumber 
+        ? { ...card, balance: card.balance - totalAmount }
+        : card
+    );
     
     // Créer l'utilisateur mis à jour
     const updatedUser = {
@@ -111,15 +83,17 @@ const Dashboard = ({ userData, database, onUpdateUser }) => {
     setCurrentUser(updatedUser);
     onUpdateUser(updatedUser);
     
-    // Recalculer toutes les statistiques
-    recalculateStats(updatedUser);
-    
     // Afficher le message de succès
     alert(`Transfert de ${formatNumber(amount)} MAD vers ${selectedBeneficiary.name} effectué avec succès!${fees > 0 ? ' (Frais: ' + formatNumber(fees) + ' MAD)' : ''}`);
     
     // Fermer le modal
     setShowModal(false);
   };
+
+  // Mémorisation du solde total formaté pour éviter des recalculs inutiles dans le rendu
+  const formattedTotalBalance = useMemo(() => formatNumber(totalBalance), [totalBalance]);
+  const formattedIncome = useMemo(() => formatNumber(monthlyIncome), [monthlyIncome]);
+  const formattedExpenses = useMemo(() => formatNumber(monthlyExpenses), [monthlyExpenses]);
 
   return (
     <>
@@ -130,10 +104,10 @@ const Dashboard = ({ userData, database, onUpdateUser }) => {
           
           <div className="dashboard-content">
             {activeSection === 'overview' && (
-              <section id="overview" className="dashboard-section active">
+              <section className="dashboard-section active">
                 <div className="section-header">
-                  <h2>Bonjour, <span id="greetingName">{currentUser.name}</span> !</h2>
-                  <p className="date-display" id="currentDate">{currentDate}</p>
+                  <h2>Bonjour, <span>{currentUser.name}</span> !</h2>
+                  <p className="date-display">{currentDate}</p>
                 </div>
 
                 <div className="summary-cards">
@@ -141,19 +115,19 @@ const Dashboard = ({ userData, database, onUpdateUser }) => {
                     icon="wallet" 
                     color="blue" 
                     label="Solde disponible" 
-                    value={`${formatNumber(totalBalance)} MAD`}
+                    value={`${formattedTotalBalance} MAD`}
                   />
                   <SummaryCard 
                     icon="arrow-up" 
                     color="green" 
                     label="Revenus" 
-                    value={`${formatNumber(monthlyIncome)} MAD`}
+                    value={`${formattedIncome} MAD`}
                   />
                   <SummaryCard 
                     icon="arrow-down" 
                     color="red" 
                     label="Dépenses" 
-                    value={`${formatNumber(monthlyExpenses)} MAD`}
+                    value={`${formattedExpenses} MAD`}
                   />
                   <SummaryCard 
                     icon="credit-card" 
@@ -199,7 +173,7 @@ const Dashboard = ({ userData, database, onUpdateUser }) => {
             )}
 
             {activeSection === 'cards' && (
-              <section id="cards" className="dashboard-section active">
+              <section className="dashboard-section active">
                 <div className="section-header">
                   <h2>Mes cartes</h2>
                   <button className="btn btn-secondary">
@@ -231,19 +205,18 @@ const Dashboard = ({ userData, database, onUpdateUser }) => {
   );
 };
 
-// Composant Header
+// Composants internes (Header, Sidebar, etc.) inchangés, mais conservés dans le même fichier pour l'exemple
 const Header = () => (
   <header>
     <nav className="navbar">
       <a href="/" className="logo">
-        <img src="/assets/e-Wallet6.gif" alt="Logo E-Wallet" />
+        <img src="../assets/e-Wallet6.gif" alt="Logo E-Wallet" />
       </a>
       <ul className="nav-links"></ul>
     </nav>
   </header>
 );
 
-// Composant Sidebar
 const Sidebar = ({ activeSection, setActiveSection }) => {
   const menuItems = [
     { id: 'overview', icon: 'home', label: 'Vue d\'ensemble' },
@@ -280,7 +253,6 @@ const Sidebar = ({ activeSection, setActiveSection }) => {
   );
 };
 
-// Composant SummaryCard
 const SummaryCard = ({ icon, color, label, value }) => (
   <div className="summary-card">
     <div className={`card-icon ${color}`}>
@@ -293,7 +265,6 @@ const SummaryCard = ({ icon, color, label, value }) => (
   </div>
 );
 
-// Composant TransactionItem
 const TransactionItem = ({ transaction }) => {
   const isDebit = transaction.type === 'debit';
   const icon = isDebit ? 'arrow-up' : 'arrow-down';
@@ -317,7 +288,6 @@ const TransactionItem = ({ transaction }) => {
   );
 };
 
-// Composant CardItem
 const CardItem = ({ card, userName }) => {
   const getCardClass = () => {
     if (card.type.toLowerCase() === 'visa') return 'visa';
@@ -349,7 +319,6 @@ const CardItem = ({ card, userName }) => {
   );
 };
 
-// Composant Footer
 const Footer = () => (
   <footer>
     <p>&copy; 2026 E-Wallet. Tous droits réservés.</p>
